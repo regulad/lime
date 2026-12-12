@@ -225,3 +225,8 @@ What lime relies on about the pre-boot unlock, and where each fact comes from. C
 - **A booted Mac just completes the login.** With the drop-in's `ForceCommand /usr/bin/false` and `DisableForwarding`, authentication succeeds and the account can do nothing; lime disconnects without opening a session. Verified against OpenSSH 10 in a container, along with the method-set difference and the close/hang after a pre-boot unlock. The container has no macOS PAM, so the next point was found on a live Mac.
 - **A booted Mac turns away a `/usr/bin/false` shell.** `pam_modules`' `pam_opendirectory` account check calls `od_record_check_shell` (`common/Common.c`), which denies an account whose shell is exactly `/usr/bin/false`. sshd runs the account check only once the password is accepted, and logs any failure of it as "PAM: user account has expired"; lime sees a refusal. Hence `/usr/bin/true` in 2a.
 - **A FileVault SSH unlock logs nobody in.** `sshd-fvunlock` pivots into macOS, which boots to the login window; lime doesn't need `DisableFDEAutoLogin`.
+
+## LLM usage
+
+<!--AI_USAGE_DISCLOSED-->
+Anthropic's Claude Code using the models Claude Opus 4.8 and Claude Opus 5.5 was used to accelerate the iteration of this project.
