@@ -1,5 +1,6 @@
 # Dependabot keeps lime's dependencies current: the Rust crate (Cargo.toml,
-# Cargo.lock) and the GitHub Actions in .github/workflows/.
+# Cargo.lock), the GitHub Actions in .github/workflows/, and the pre-commit
+# hook's revision (.pre-commit-config.yaml).
 #
 # Each ecosystem gets one PR a week, on Monday morning, grouping its minor and
 # patch updates; each major comes on its own. Every update waits for Parker to
@@ -35,4 +36,19 @@ updates:
       default-days: 14
     groups:
       actions:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+      timezone: "America/New_York"
+    cooldown:
+      default-days: 14
+    # The shared settings (regulad/.github) delete any label they don't list.
+    labels: ["dependencies"]
+    groups:
+      pre-commit:
         update-types: ["minor", "patch"]
