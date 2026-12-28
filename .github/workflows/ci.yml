@@ -78,38 +78,3 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y "./out/lime-ci-$ARCH.deb"
           systemd-analyze verify /usr/lib/systemd/system/lime.service
-
-  # The image, built from source and run by packaging/compose.yaml against this
-  # runner's systemd-resolved.
-  image:
-    name: Container image
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build
-        run: docker build -t lime:ci .
-      - name: Run it dry, on the host's network and resolved
-        run: |
-          interface=$(ip -4 route show default | awk '{ print $5; exit }')
-          sudo resolvectl mdns "$interface" yes
-          dir=$(mktemp -d)
-          cp packaging/compose.yaml "$dir/"
-          cd "$dir"
-          ssh-keygen -q -t ed25519 -N '' -f hostkey
-          printf 'interfaces = ["%s"]\n\n[[mac]]\nname = "mymac"\nunlock_user = "unlocker"\nhost_keys = ["%s"]\n' \
-              "$interface" "$(cut -d' ' -f1,2 hostkey.pub)" > lime.toml
-          echo 'not a password' > lime.mymac
-          sudo chown 65532:65532 lime.mymac
-          sudo chmod 0400 lime.mymac
-          echo 'services: { lime: { command: ["--dry-run", "/etc/lime/lime.toml"], restart: "no" } }' > dry-run.yaml
-          LIME_IMAGE=lime:ci docker compose -f compose.yaml -f dry-run.yaml up -d
-          sleep 15
-          container=$(docker compose -f compose.yaml -f dry-run.yaml ps -aq lime)
-          docker logs "$container"
-          # Still running, so resolved took its BrowseServices call.
-          test "$(docker inspect -f '{{.State.Running}}' "$container")" = true
-          docker logs "$container" 2>&1 | grep -q 'watching for 1 Mac(s) (dry run)'
-          docker compose -f compose.yaml -f dry-run.yaml down -v

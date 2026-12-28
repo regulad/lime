@@ -40,7 +40,7 @@ The examples call the Mac `mymac`. That's only a label you choose, used in lime'
 
 ### 1. Install lime on the Linux host
 
-[docs/deployment.md](docs/deployment.md) covers the `.deb` and `.rpm` packages and the container image. To install by hand instead:
+[docs/deployment.md](docs/deployment.md) covers the `.deb` and `.rpm` packages, and why there is no container image. To install by hand instead:
 
 Each [release](https://github.com/regulad/lime/releases) has an archive per architecture: `linux-amd64-v3`, for x86-64 CPUs at the x86-64-v3 level (Intel Haswell, AMD Excavator and later), and `linux-arm64`. Each holds lime, the files the commands below install, and `THIRD-PARTY-NOTICES.txt`, the licenses of the crates built into it; a `.sha256` sits beside it. They're built on Ubuntu 26.04, so they need its glibc or a later one, and OpenSSL 3 (`libssl3`). Unpack one and run the commands from its directory, with `lime` in place of `target/release/lime`, and also `sudo install -D -m 0644 THIRD-PARTY-NOTICES.txt PRIVACY.md -t /usr/local/share/doc/lime`.
 
