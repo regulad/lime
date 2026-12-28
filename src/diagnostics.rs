@@ -39,6 +39,13 @@ fn do_not_track(value: Option<&str>) -> bool {
     })
 }
 
+/// Whether to report at all: only with a DSN compiled in, and never where a
+/// `DO_NOT_TRACK` of `value` says not to.
+#[cfg_attr(not(feature = "sentry"), allow(dead_code))]
+fn enabled(dsn: &str, value: Option<&str>) -> bool {
+    !dsn.is_empty() && !do_not_track(value)
+}
+
 #[cfg(feature = "sentry")]
 mod sentry_on {
     use std::time::Instant;
@@ -56,7 +63,7 @@ mod sentry_on {
     pub struct Guard(#[allow(dead_code)] sentry::ClientInitGuard);
 
     pub fn start() -> Option<Guard> {
-        if DSN.is_empty() || super::do_not_track(std::env::var("DO_NOT_TRACK").ok().as_deref()) {
+        if !super::enabled(DSN, std::env::var("DO_NOT_TRACK").ok().as_deref()) {
             return None;
         }
         // Field by field: the struct is non-exhaustive.
@@ -150,6 +157,16 @@ mod tests {
         ] {
             assert!(!do_not_track(off), "{off:?}");
         }
+    }
+
+    #[test]
+    fn do_not_track_keeps_a_release_from_reporting() {
+        let dsn = "https://key@sentry.example/1";
+        assert!(enabled(dsn, None));
+        assert!(!enabled(dsn, Some("1")));
+        // A build from source has no DSN, whatever the environment says.
+        assert!(!enabled("", None));
+        assert!(!enabled("", Some("0")));
     }
 
     #[test]

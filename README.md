@@ -4,6 +4,8 @@ lime unlocks FileVault-encrypted Macs that restarted on their own, such as after
 
 On macOS 26, an Apple silicon Mac with Remote Login on waits after a restart at a pre-boot stage. There, a small SSH server accepts a FileVault user's password and unlocks the disk. lime runs on an always-on Linux machine on the same network. It notices a Mac waiting there, checks by its host key that it really is that Mac, and answers with that Mac's password.
 
+For a restart you plan, `sudo fdesetup authrestart` already unlocks the disk for that one boot. lime is for the restarts nobody planned.
+
 **Tested working** on a MacBook Air (M1, 2020) running macOS Tahoe 26.6.1 (25G76) and macOS Golden Gate 27.0.1 (26A434).
 
 (Like [Tang](https://github.com/latchset/tang), but a fruit.)
@@ -22,12 +24,13 @@ On macOS 26, an Apple silicon Mac with Remote Login on waits after a restart at 
 
 **Macs**
 - Apple silicon, macOS 26 or later, FileVault on, Remote Login on.
+- **After a power cut, a desktop Mac** starts again by itself only with **System Settings › Energy › Start up automatically after a power failure** on. lime unlocks a Mac that has started; it can't start one.
 - **A Mac without a built-in Ethernet port**, such as a MacBook, keeps a USB or Thunderbolt Ethernet adapter switched off after a restart until someone logs in and approves it, so until then it's on the network only over Wi-Fi. Setting **System Settings › Privacy & Security › Allow accessories to connect** to **Always** lets the adapter connect with nobody logged in, at the cost of letting any USB or Thunderbolt accessory connect to the Mac while it's locked. Whether the adapter then also works at pre-boot, before the disk is unlocked, hasn't been tested.
 - **Wi-Fi at pre-boot** works from macOS 26.5 on, field reports say. Apple lists previously joined open or WPA2-Personal networks, and Ethernet without 802.1X.
 
 **Linux host**
 - On the same network segment as the Macs, since mDNS does not cross subnets.
-- systemd-resolved with mDNS on for that interface, and a systemd new enough to have `io.systemd.Resolve.BrowseServices`. Developed against systemd 259.
+- systemd-resolved with mDNS on for that interface, from systemd 258 or later, which added `io.systemd.Resolve.BrowseServices`: Ubuntu 26.04 has it, and Debian 13 and Ubuntu 24.04 don't. Developed against systemd 259.
 - `systemd-creds` for the secrets. A TPM2 (a vTPM is fine) is recommended.
 - Rust 1.88 or later to build lime from source.
 
@@ -37,7 +40,9 @@ The examples call the Mac `mymac`. That's only a label you choose, used in lime'
 
 ### 1. Install lime on the Linux host
 
-Each [release](https://github.com/regulad/lime/releases) has an archive per architecture: `linux-amd64-v3`, for x86-64 CPUs at the x86-64-v3 level (Intel Haswell, AMD Excavator and later), and `linux-arm64`. Each holds lime, the files the commands below install, and `THIRD-PARTY-NOTICES.txt`, the licences of the crates built into it; a `.sha256` sits beside it. They're built on Ubuntu 26.04, so they need its glibc or a later one, and OpenSSL 3 (`libssl3`). Unpack one and run the commands from its directory, with `lime` in place of `target/release/lime`, and also `sudo install -D -m 0644 THIRD-PARTY-NOTICES.txt PRIVACY.md -t /usr/local/share/doc/lime`.
+[docs/deployment.md](docs/deployment.md) covers the `.deb` and `.rpm` packages and the container image. To install by hand instead:
+
+Each [release](https://github.com/regulad/lime/releases) has an archive per architecture: `linux-amd64-v3`, for x86-64 CPUs at the x86-64-v3 level (Intel Haswell, AMD Excavator and later), and `linux-arm64`. Each holds lime, the files the commands below install, and `THIRD-PARTY-NOTICES.txt`, the licenses of the crates built into it; a `.sha256` sits beside it. They're built on Ubuntu 26.04, so they need its glibc or a later one, and OpenSSL 3 (`libssl3`). Unpack one and run the commands from its directory, with `lime` in place of `target/release/lime`, and also `sudo install -D -m 0644 THIRD-PARTY-NOTICES.txt PRIVACY.md -t /usr/local/share/doc/lime`.
 
 A release sends crash reports and usage counts to Sentry, as [PRIVACY.md](PRIVACY.md) sets out: nothing about your Macs, their passwords or this host's name. Setting `DO_NOT_TRACK=1` in lime's service turns that off.
 
@@ -205,7 +210,7 @@ Expect a minute or two before the Mac is up. After a FileVault unlock, macOS sto
 
 ## Limitations
 
-- **Tested on one real Mac so far.** lime has unlocked a MacBook Air (M1, 2020) on macOS Tahoe 26.6.1 (25G76) after a restart, and then seen it booted; other models and macOS versions haven't been tried. Discovery (systemd-resolved's Varlink mDNS), host-key identification, and all three verdicts — booted, pre-boot refusal, and unlock (the "System successfully unlocked." message, and a clean close or a hang after the password) — have also been driven end to end against emulated Macs on a two-host virtual network, with the systemd sandbox checked under systemd 259. The server's behaviour is pinned to Apple's `sshd-fvunlock`/`pam_basesystem` source and the 26.6.1 system image (see Sources).
+- **Tested on one real Mac so far.** lime has unlocked a MacBook Air (M1, 2020) on macOS Tahoe 26.6.1 (25G76) after a restart, and then seen it booted; other models and macOS versions haven't been tried. Discovery (systemd-resolved's Varlink mDNS), host-key identification, and all three verdicts — booted, pre-boot refusal, and unlock (the "System successfully unlocked." message, and a clean close or a hang after the password) — have also been driven end to end against emulated Macs on a two-host virtual network, with the systemd sandbox checked under systemd 259. The server's behavior is pinned to Apple's `sshd-fvunlock`/`pam_basesystem` source and the 26.6.1 system image (see Sources).
 - **The password reaches the booted Mac too.** lime sends it on every check to confirm the Mac is up. The account lands nowhere (2b), and the Mac is pinned by host key, so only root on that same booted Mac could capture it, and they already have the decrypted disk.
 - **A wrong stored password costs attempts.** lime catches one while a Mac is booted and logs it as a warning. If a Mac is at pre-boot, each refused password uses up one of its attempts: macOS adds delays after a few wrong tries and requires Recovery after 10. lime retries on a doubling backoff. Update a changed password promptly (3a).
 - lime doesn't log a user in after the unlock. Anything that needs a login session, such as menu-bar apps or user LaunchAgents, waits until someone logs in, for example over Screen Sharing.
@@ -229,4 +234,4 @@ What lime relies on about the pre-boot unlock, and where each fact comes from. C
 ## LLM usage
 
 <!--AI_USAGE_DISCLOSED-->
-Anthropic's Claude Code using the models Claude Opus 4.8 and Claude Opus 5.5 was used to accelerate the iteration of this project.
+Anthropic's Claude Code using the models Claude Opus 4.8, Claude Opus 5.5, and Claude Sonnet 5.6 was used to accelerate the iteration of this project.

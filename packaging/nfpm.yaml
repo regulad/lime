@@ -1,0 +1,38 @@
+# lime's .deb and .rpm, which package.sh makes from a directory it stages.
+# https://nfpm.goreleaser.com/docs/configuration/
+name: lime
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+# The version is a date, not SemVer.
+version_schema: none
+maintainer: Parker Wahle <regulad@regulad.xyz>
+description: Automatically unlock FileVault-encrypted Apple-silicon Macs over the network
+homepage: https://github.com/regulad/lime
+license: AGPL-3.0-only
+contents:
+  - src: lime
+    dst: /usr/bin/lime
+    file_info:
+      mode: 0755
+  - src: lime.service
+    dst: /usr/lib/systemd/system/lime.service
+  - src: doc/
+    dst: /usr/share/doc/lime/
+scripts:
+  postinstall: postinstall.sh
+# The floors: resolved's BrowseServices (README.md), and the glibc of the Ubuntu
+# that builds the releases.
+overrides:
+  deb:
+    depends:
+      - systemd (>= 258)
+      - systemd-resolved
+      - libssl3t64
+      - libc6 (>= 2.43)
+  rpm:
+    depends:
+      - systemd >= 258
+      - systemd-resolved
+      - openssl-libs
+      - glibc >= 2.43

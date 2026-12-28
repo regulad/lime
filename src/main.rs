@@ -19,6 +19,8 @@
 //! refused a password. See README.md.
 
 mod diagnostics;
+#[cfg(test)]
+mod tests;
 
 use std::{
     collections::HashMap,
@@ -88,6 +90,10 @@ struct Ctx {
     macs: Arc<Vec<Mac>>,
     ssh: Arc<client::Config>,
     state: PathBuf,
+    /// `$CREDENTIALS_DIRECTORY`, where each Mac's password is.
+    credentials: Option<PathBuf>,
+    /// How long to wait for a Mac at each step before giving up on it.
+    timeout: Duration,
     heartbeat: u64,
     base_retry: u64,
     max_retry: u64,
@@ -95,12 +101,12 @@ struct Ctx {
 }
 
 /// Reads a credential that systemd placed in this service's private
-/// `$CREDENTIALS_DIRECTORY` (`ImportCredential=lime.*`).
-fn credential(name: &str) -> Result<String> {
-    let dir = std::env::var_os("CREDENTIALS_DIRECTORY").context(
+/// `$CREDENTIALS_DIRECTORY` (`ImportCredential=lime.*`), here `dir`.
+fn credential(dir: Option<&Path>, name: &str) -> Result<String> {
+    let dir = dir.context(
         "$CREDENTIALS_DIRECTORY is unset; run lime under systemd with ImportCredential=lime.*",
     )?;
-    let text = std::fs::read_to_string(Path::new(&dir).join(name))
+    let text = std::fs::read_to_string(dir.join(name))
         .with_context(|| format!("reading credential {name}"))?;
     Ok(text.strip_suffix('\n').unwrap_or(&text).to_owned())
 }
@@ -135,6 +141,8 @@ fn load(path: &str, dry_run: bool) -> Result<(Vec<String>, Ctx)> {
         macs: Arc::new(macs),
         ssh: Arc::new(ssh),
         state,
+        credentials: std::env::var_os("CREDENTIALS_DIRECTORY").map(PathBuf::from),
+        timeout: TIMEOUT,
         heartbeat,
         base_retry,
         max_retry,
@@ -238,8 +246,7 @@ async fn watch(ifindex: i32, tx: &mpsc::Sender<Event>) -> Result<()> {
     bail!("BrowseServices ended")
 }
 
-/// Resolves an `_ssh._tcp` instance to an address, preferring IPv4: an IPv6 answer
-/// is often link-local, which works too, but only with the interface as its scope.
+/// Resolves an `_ssh._tcp` instance to an address.
 async fn resolve(
     conn: &mut zlink::Connection<zlink::tokio::unix::Stream>,
     ifindex: i32,
@@ -249,6 +256,12 @@ async fn resolve(
         .resolve_service(name, SSH, "local", ifindex)
         .await?
         .map_err(|e| anyhow!("{e:?}"))?;
+    address(&resolved, ifindex)
+}
+
+/// The address to connect to, preferring IPv4: an IPv6 answer is often
+/// link-local, which works too, but only with the interface as its scope.
+fn address(resolved: &Resolved, ifindex: i32) -> Result<SocketAddr> {
     let srv = resolved.services.first().context("no SRV record")?;
     let addrs = srv.addresses.as_deref().unwrap_or_default();
     let v4 = addrs
@@ -326,7 +339,7 @@ async fn connect(
         matched: matched.clone(),
         unlocked: unlocked.clone(),
     };
-    match time::timeout(TIMEOUT, client::connect(ctx.ssh.clone(), addr, handler)).await {
+    match time::timeout(ctx.timeout, client::connect(ctx.ssh.clone(), addr, handler)).await {
         Err(_) => bail!("timed out connecting"),
         Ok(Err(russh::Error::UnknownKey)) => Ok(None),
         Ok(Err(e)) => Err(e.into()),
@@ -372,7 +385,7 @@ async fn try_unlock(
     let user = &mac.unlock_user;
     // A booted Mac's drop-in limits the account to keyboard-interactive. The pre-boot
     // server can't read the drop-in, and offers its defaults.
-    let methods = match time::timeout(TIMEOUT, ssh.authenticate_none(user.clone()))
+    let methods = match time::timeout(ctx.timeout, ssh.authenticate_none(user.clone()))
         .await
         .context("timed out")??
     {
@@ -397,7 +410,7 @@ async fn try_unlock(
         });
     }
     let first = time::timeout(
-        TIMEOUT,
+        ctx.timeout,
         ssh.authenticate_keyboard_interactive_start(user.clone(), None),
     )
     .await
@@ -412,9 +425,9 @@ async fn try_unlock(
     // macOS, which tears the connection down however the network happens to go. Only
     // an explicit refusal (Failure, a re-prompt, or an error message) is a refusal; a
     // wrong password always comes back as one of those, never as a silent drop.
-    let password = credential(&format!("lime.{}", mac.name))?;
+    let password = credential(ctx.credentials.as_deref(), &format!("lime.{}", mac.name))?;
     let mut reply = time::timeout(
-        TIMEOUT,
+        ctx.timeout,
         ssh.authenticate_keyboard_interactive_respond(vec![password]),
     )
     .await;
@@ -441,7 +454,7 @@ async fn try_unlock(
             // its success text and pivot instead of replying, which the checks above catch.
             Ok(Ok(Kbd::InfoRequest { .. })) => {
                 reply = time::timeout(
-                    TIMEOUT,
+                    ctx.timeout,
                     ssh.authenticate_keyboard_interactive_respond(vec![]),
                 )
                 .await;
