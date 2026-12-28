@@ -212,7 +212,9 @@ jobs:
   # The .deb and .rpm into our own apt and dnf repositories, which
   # regulad/homelab runs in Nexus at repo.regulad.xyz. It sets the
   # PACKAGE_REPOSITORIES variable to `true` once they exist, and holds the upload
-  # account's secrets in the `nexus` environment, as regulad/aaoracled's.
+  # account's secrets in the `nexus` environment, as regulad/aaoracled's. The
+  # .rpm goes to lime-rpm-hosted, behind the lime-rpm group that dnf reads, as
+  # Nexus signs a YUM group's metadata and not a hosted repository's.
   packages:
     name: Package repositories
     needs: release
@@ -239,7 +241,7 @@ jobs:
           done
           for rpm in *.rpm; do
             curl -fsS -u "$NEXUS_USERNAME:$NEXUS_PASSWORD" -F "yum.asset=@$rpm" \
-              --form-string "yum.asset.filename=$rpm" "$NEXUS?repository=lime-rpm"
+              --form-string "yum.asset.filename=$rpm" "$NEXUS?repository=lime-rpm-hosted"
           done
 
   # The release in Sentry, lime@<version> as lime names it (src/diagnostics.rs),
