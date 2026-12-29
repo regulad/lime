@@ -14,10 +14,49 @@ To turn it off, set `DO_NOT_TRACK=1` for lime, as below. A build from source sen
 
 ## Packages
 
-[Releases](https://github.com/regulad/lime/releases) after 2026.11.25_1 carry `.deb` packages for Ubuntu 26.04 or later and `.rpm` packages for Fedora 44 or later, for x86-64 (at the x86-64-v3 level) and arm64.
+lime is packaged as a `.deb` for Ubuntu 26.04 or later and as an RPM for Fedora 44 or later, for x86-64 (at the x86-64-v3 level) and arm64. Releases after 2026.11.25_1 publish them to the `apt` and `dnf` repositories below, and attach them to [their release pages](https://github.com/regulad/lime/releases).
+
+### Ubuntu
 
 ```sh
-sudo apt install ./lime-*-linux-amd64-v3.deb   # or: sudo dnf install ./lime-*.rpm
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/lime.asc https://repo.regulad.xyz/repository/keys/lime-apt.asc
+gpg --show-keys /etc/apt/keyrings/lime.asc
+```
+
+The key's fingerprint is `998EB51B81A77996FD0B1028E5F48611BE66944C`. If it matches, add the repository and install lime:
+
+```sh
+sudo tee /etc/apt/sources.list.d/lime.sources <<'EOF'
+Types: deb
+URIs: https://repo.regulad.xyz/repository/lime-apt/
+Suites: stable
+Components: main
+Signed-By: /etc/apt/keyrings/lime.asc
+EOF
+sudo apt update
+sudo apt install lime
+```
+
+### Fedora
+
+```sh
+sudo tee /etc/yum.repos.d/lime.repo <<'EOF'
+[lime]
+name=lime
+baseurl=https://repo.regulad.xyz/repository/lime-rpm/
+gpgkey=https://repo.regulad.xyz/repository/keys/lime-rpm.asc
+repo_gpgcheck=1
+gpgcheck=0
+EOF
+sudo dnf install lime
+```
+
+`dnf` asks before it imports the repository's key: accept it only if the fingerprint is `07C7FC70591F948FDDAE1DE54A28556DABE3A8E2`. `gpgcheck=0` is there because the packages aren't signed themselves. The repository's signed metadata carries their checksums.
+
+### Setting it up
+
+```sh
 sudo install -d /etc/lime
 sudo install -m 0644 /usr/share/doc/lime/lime.example.toml /etc/lime/lime.toml
 ```
