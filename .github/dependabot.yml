@@ -3,9 +3,11 @@
 # hook's revision (.pre-commit-config.yaml).
 #
 # Each ecosystem gets one PR a week, on Monday morning, grouping its minor and
-# patch updates; each major comes on its own. Every update waits for Parker to
-# merge it once CI passes: auto-merge stays off until CI tests lime's own logic,
-# not just that it builds (#7).
+# patch updates; each major comes on its own. workflows/dependabot-auto-merge.yml
+# has GitHub merge a cargo pull request once CI passes, security updates
+# included, when Cargo calls every update in it compatible. Major updates, 0.x
+# minor ones among them, wait for a person, as do GitHub Actions and pre-commit
+# updates.
 #
 # The cooldown holds each release back until it is two weeks old, so nothing
 # ships while it's days old. Security updates skip it.

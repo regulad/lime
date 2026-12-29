@@ -1,0 +1,92 @@
+name: Dependabot auto-merge
+
+# Turns on GitHub's auto-merge for Dependabot's cargo pull requests in which
+# Cargo calls every update compatible: the new version agrees with the old one
+# up to its first part that isn't 0. GitHub then merges each one once CI's
+# required checks pass (.github/settings.yml). Nothing deploys from master: a
+# release is a tag, by hand (release.yml). As fe-msi-kit's
+# dependabot-auto-merge.yml does.
+#
+# These wait for a person:
+# - major updates, 0.x minor ones (0.8 to 0.10) among them, and 0.0.x patches.
+#   Dependabot calls those minor or patch updates and puts them in its weekly
+#   group, so this compares the versions itself, and a group with one in it
+#   waits as a whole;
+# - every GitHub Actions update, since workflow changes get a review;
+# - every pre-commit hook update, since none of the hook projects promises
+#   SemVer, so a minor or patch release may still change what a hook does.
+#
+# Any other cargo update merges, rather than only named groups, so that
+# security updates do too. They come outside the groups and skip the cooldown:
+# CI's build and tests are what they pass before merging.
+#
+# Auto-merge is turned on with the DEPENDABOT_MERGE_TOKEN secret, not
+# GITHUB_TOKEN. GitHub credits the merge to whoever turned auto-merge on, and
+# starts no workflows for a push credited to GITHUB_TOKEN, so the merge's push
+# to master wouldn't run CI, which saves the cache pull requests read. The
+# token is a fine-grained personal access token for this repository only, with
+# read and write access to Contents and Pull requests, which regulad/homelab's
+# tofu/github sets. It has no access to workflows, so it couldn't merge the
+# GitHub Actions updates even by mistake. It's a Dependabot secret because runs
+# started by Dependabot can only read Dependabot secrets.
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  auto-merge:
+    # Only for Dependabot's own pushes. A person who pushes to its pull request
+    # (to fix the lockfile, say) takes the pull request over and merges it
+    # themselves; their push's run can't read Dependabot secrets in any case.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      # An update whose versions fetch-metadata couldn't read waits too.
+      - id: held
+        name: Find updates that wait for a person
+        shell: bash
+        env:
+          UPDATED: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          names=$(jq -r '
+            # What two compatible versions share: their parts up to the first that is not 0.
+            def shared: split("+")[0] | split(".") as $p | $p[:(($p | map(. != "0") | index(true)) // ($p | length)) + 1];
+            if length == 0 then "no dependency metadata"
+            else
+              [ .[]
+                | select(.prevVersion == "" or .newVersion == "" or (.prevVersion | shared) != (.newVersion | shared))
+                | "\(.dependencyName) \(.prevVersion) -> \(.newVersion)" ]
+              | join(", ")
+            end' <<< "$UPDATED")
+          echo "Held: ${names:-none}"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+      # gh pr merge --auto merges at once when the branch requires no checks, so a lost branch protection would turn
+      # this into merging every update unchecked. Refuse instead. The branch endpoint shows the required checks to the
+      # workflow's own token.
+      - name: Refuse unless the branch requires checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          required=$(gh api "repos/${GITHUB_REPOSITORY}/branches/${BASE}" --jq '.protection.required_status_checks.contexts | length')
+          if [ "${required}" -eq 0 ]; then
+            echo "::error::${BASE} requires no status checks, so auto-merge would merge this pull request unchecked. Restore the protection .github/settings.yml declares."
+            exit 1
+          fi
+      # fetch-metadata names the ecosystem as Dependabot's branch does
+      # (dependabot/<ecosystem>/...): cargo, github_actions, pre_commit.
+      - name: Merge once CI passes
+        if: >-
+          steps.metadata.outputs.package-ecosystem == 'cargo'
+          && steps.held.outputs.names == ''
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.DEPENDABOT_MERGE_TOKEN }}
